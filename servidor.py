@@ -171,7 +171,10 @@ def ip_local():
     except Exception: return "TU-IP"
 
 if __name__ == "__main__":
-    puerto = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    print(f"\n  Calculadora lista.\n  En esta PC:  http://localhost:{puerto}\n  En el celular (misma Wi-Fi):  http://{ip_local()}:{puerto}\n  Cerrar: Ctrl + C\n")
-    threading.Timer(1, lambda: webbrowser.open(f"http://localhost:{puerto}")).start()
+    en_nube = "PORT" in os.environ          # los hostings (Render, etc.) definen PORT
+    puerto = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8000))
+    if en_nube: print(f"Calculadora en línea, puerto {puerto}")
+    else:
+        print(f"\n  Calculadora lista.\n  En esta PC:  http://localhost:{puerto}\n  En el celular (misma Wi-Fi):  http://{ip_local()}:{puerto}\n  Cerrar: Ctrl + C\n")
+        threading.Timer(1, lambda: webbrowser.open(f"http://localhost:{puerto}")).start()
     ThreadingHTTPServer(("0.0.0.0", puerto), H).serve_forever()
