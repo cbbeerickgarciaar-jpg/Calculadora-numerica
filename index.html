@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculadora Numérica</title>
+<style>
+:root{color-scheme:light;--bg:#f4f5fb;--card:#fff;--tx:#1c1f33;--mu:#6b7090;--ac:#5b5bf0;--ac2:#8b5cf6;--bd:#e3e5f2;--in:#f8f9fe;--ok:#12a36b;--er:#e5484d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1120;--card:#181b30;--tx:#e8eaf8;--mu:#8e93b5;--ac:#7c7cff;--ac2:#a78bfa;--bd:#2a2e4a;--in:#11142a;--ok:#34d399;--er:#ff6b70}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:linear-gradient(120deg,var(--ac),var(--ac2));color:#fff;padding:20px 18px 16px}
+header h1{margin:0;font-size:22px}header p{margin:2px 0 0;opacity:.88;font-size:13px}
+nav{display:flex;gap:8px;overflow-x:auto;padding:12px 14px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--bd)}
+nav button{white-space:nowrap;border:1px solid var(--bd);background:var(--card);color:var(--mu);padding:8px 14px;border-radius:999px;font:600 13px inherit;cursor:pointer}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{max-width:980px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 2px 12px rgba(40,40,100,.06)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:12px;font-weight:600;color:var(--mu);margin-bottom:4px}
+input,select,textarea{width:100%;padding:10px 11px;border:1px solid var(--bd);border-radius:10px;background:var(--in);color:var(--tx);font:14px Consolas,"SF Mono",monospace}
+textarea{min-height:110px;resize:vertical}
+.row{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1;min-width:110px}
+button.b{border:1px solid var(--bd);border-radius:10px;padding:11px 16px;font:600 14px inherit;cursor:pointer;background:var(--in);color:var(--tx)}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+.res{font-size:20px;font-weight:700;color:var(--ok);margin:2px 0}.msg{color:var(--mu);font-size:13px;margin-bottom:6px}.err{color:var(--er);font-weight:600}
+pre{background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:12px;overflow-x:auto;font:12.5px/1.45 Consolas,"SF Mono",monospace;margin:8px 0}
+.sc{overflow:auto;max-height:380px;margin-top:8px}table{border-collapse:collapse;width:100%;font:12.5px Consolas,monospace}
+th{position:sticky;top:0;background:var(--ac);color:#fff;padding:7px 9px}td{padding:6px 9px;text-align:center;border-bottom:1px solid var(--bd)}
+img{max-width:100%;border-radius:12px;border:1px solid var(--bd);background:#fff;margin-top:8px}h3{margin:0 0 12px;font-size:17px}.hide{display:none}.cap{color:var(--mu);font-size:12px;margin-top:10px}
+</style></head><body>
+<header><h1>🧮 Calculadora Numérica</h1><p>Python hace los cálculos · HTML es la interfaz</p></header>
+<nav id="nav"></nav><main><div class="card" id="form"></div><div class="card" id="out"><p class="msg">Ingrese los datos y presione CALCULAR.</p></div></main>
+<script>
+const CFG=__CFG__,$=id=>document.getElementById(id),V={};
+const E=CFG.E,N=CFG.N,S=CFG.S,I=CFG.I,P=CFG.P,inn=(v,a)=>a.includes(v);
+const MODS={
+errores:{n:"Errores y Taylor",f:[
+ {k:"tema",l:"Tema",t:"select",o:E},
+ {k:"verdadero",l:"Valor verdadero",v:v=>inn(v.tema,[E[0],E[1],E[2],E[3],E[4],E[5]])},
+ {k:"aproximado",l:"Valor aproximado",v:v=>inn(v.tema,[E[0],E[1],E[2],E[5]])},
+ {k:"decimales",l:"Decimales a utilizar",v:v=>inn(v.tema,[E[3],E[4],E[5]])},
+ {k:"funcion",l:v=>v.tema==E[6]?"Función f(x, y, z)":"Función f(x)",v:v=>inn(v.tema,[E[6],E[7]])},
+ {k:"valores",l:"Valores (x y z)",v:v=>v.tema==E[6]},{k:"deltas",l:"Errores Δ (Δx Δy Δz)",v:v=>v.tema==E[6]},
+ {k:"centro",l:"Centro a",v:v=>v.tema==E[7]},{k:"punto",l:"Evaluar en x =",v:v=>v.tema==E[7]},{k:"orden",l:"Orden n",v:v=>v.tema==E[7]}],
+ ej:v=>({[E[6]]:{funcion:"x*y/z",valores:"2 3 4",deltas:"0.01 0.02 0.01"},[E[7]]:{funcion:"exp(x)",centro:"0",punto:"1",orden:"5"},[E[3]]:{verdadero:"3.14159265",decimales:"3"},[E[4]]:{verdadero:"3.14159265",decimales:"3"},[E[5]]:{verdadero:"3.14159265",aproximado:"3.14",decimales:"2"}}[v.tema]||{verdadero:"3.14159265",aproximado:"3.14"}),
+ cap:"Funciones: sin, cos, tan, exp, log, ln, sqrt, abs, pi, e · potencia con ** o ^ · 2x se entiende como 2*x"},
+ecuaciones:{n:"Ecuaciones no lineales",f:[
+ {k:"metodo",l:"Método",t:"select",o:N},{k:"f",l:"Función f(x)"},{k:"g",l:"Función g(x)",v:v=>v.metodo==N[0]},
+ {k:"x0",l:v=>v.metodo==N[3]?"Valor inicial x₀ (xₙ₋₁)":inn(v.metodo,[N[4],N[5]])?"Extremo izquierdo xI":"Valor inicial x₀"},
+ {k:"x1",l:v=>v.metodo==N[3]?"Valor inicial x₁ (xₙ)":"Extremo derecho xD",v:v=>inn(v.metodo,[N[3],N[4],N[5]])},
+ {k:"tol",l:"Tolerancia",d:"0.001"},{k:"max",l:"Máximo de iteraciones",d:"50"}],
+ ej:v=>({f:"x**3 + 2*x**2 + 10*x - 20",g:"20/(x**2 + 2*x + 10)",x0:"1",x1:"2"}),
+ cap:"Ejemplos: x**2 - 4 | sin(x) - x | exp(x) - 3*x · Para hallar Xi y Xd use el Graficador → Buscar raíces."},
+sistemas:{n:"Sistemas",f:[
+ {k:"metodo",l:"Método",t:"select",o:S},{k:"M",l:"Matriz aumentada [A | b] — una fila por línea",t:"textarea"},
+ {k:"x0",l:"Valores iniciales x₀ (vacío = ceros)",v:v=>inn(v.metodo,[S[2],S[3]])},
+ {k:"tol",l:"Tolerancia",d:"0.001",v:v=>inn(v.metodo,[S[2],S[3]])},{k:"max",l:"Máximo de iteraciones",d:"100",v:v=>inn(v.metodo,[S[2],S[3]])}],
+ ej:v=>({M:inn(v.metodo,[S[2],S[3]])?"4 -1 0 0 1\n-1 4 -1 0 1\n0 -1 4 -1 1\n0 0 -1 4 1":"10 1 -5 1\n-20 3 20 2\n5 3 5 6"}),
+ cap:"Cada fila va en una línea: coeficientes y, al final, el término independiente."},
+interpolacion:{n:"Interpolación",f:[
+ {k:"metodo",l:"Método",t:"select",o:I},{k:"D",l:"Datos (x  f(x)) — una fila por línea",t:"textarea"},{k:"xp",l:"Valores a interpolar xp (separados por espacio)"},
+ {k:"orden",l:"Orden",d:"3",v:v=>inn(v.metodo,[I[1],I[2],I[4]])}],
+ ej:v=>v.metodo==I[2]?{D:"0.125 0.79168\n0.25 0.77334\n0.375 0.74370\n0.5 0.70413\n0.625 0.65632\n0.75 0.60228",xp:"0.161",orden:"4"}:{D:"50 24.95\n60 30.11\n70 36.05\n80 42.84\n90 50.57\n100 59.30",xp:"64 88 95"},
+ cap:"Newton adelante/atrás requieren x equiespaciados. Use punto como separador decimal."},
+proyecciones:{n:"Proyecciones",f:[
+ {k:"metodo",l:"Método",t:"select",o:P},
+ {k:"D",l:v=>v.metodo==P[4]?"Valores de la serie (uno por período, separados por espacio o en líneas)":"Datos (x  y) — una fila por línea",t:"textarea"},
+ {k:"p",l:v=>v.metodo==P[4]?"Períodos a proyectar (cantidad)":"Valores de x a proyectar (separados por espacio)"}],
+ ej:v=>({[P[0]]:{D:"1 2.1\n2 3.9\n3 6.2\n4 7.8\n5 10.1",p:"6 7"},[P[1]]:{D:"1 2.7\n2 7.4\n3 20.1\n4 54.6\n5 148",p:"6"},[P[2]]:{D:"1 1.1\n2 4.2\n3 8.8\n4 16.3\n5 24.7",p:"6"},[P[3]]:{D:"0 1\n1 2.8\n2 8.9\n3 19.2\n4 34.1\n5 52.9",p:"6"},[P[4]]:{D:"348 820 668 700 366 932 683 831 459 1053 829 939 487 1217 909 1078",p:"4"}}[v.metodo]),
+ cap:"Exponencial: y > 0 | Potencial: x > 0 e y > 0 | Cuadrática: mínimo 3 puntos"},
+graficador:{n:"Graficador",f:[{k:"e",l:"Una ecuación por línea (ejemplos: x^2, sin(x), 2x+3)",t:"textarea",d:"x^2\nsin(x)"},{k:"a",l:"X mínimo",d:"-10"},{k:"b",l:"X máximo",d:"10"}],
+ btns:[["GRAFICAR",0,1],["BUSCAR RAÍCES Y Xi / Xd",1,0]]}};
+let cur;
+function leer(){const m=MODS[cur];V[cur]=V[cur]||{};m.f.forEach(f=>{const e=$("f_"+f.k);if(e)V[cur][f.k]=e.value})}
+function dibujar(){const m=MODS[cur],v=V[cur]=V[cur]||{};
+ m.f.forEach(f=>{if(v[f.k]===undefined)v[f.k]=f.t=="select"?f.o[0]:(f.d||"")});
+ let h=`<h3>${m.n}</h3><div class="grid">`;
+ m.f.forEach(f=>{const vis=!f.v||f.v(v),l=typeof f.l=="function"?f.l(v):f.l;let c;
+  if(f.t=="select")c=`<select id="f_${f.k}">${f.o.map(o=>`<option${o==v[f.k]?" selected":""}>${o}</option>`).join("")}</select>`;
+  else if(f.t=="textarea")c=`<textarea id="f_${f.k}">${v[f.k]}</textarea>`;
+  else c=`<input id="f_${f.k}" value="${String(v[f.k]).replace(/"/g,"&quot;")}" autocomplete="off">`;
+  h+=`<div class="${vis?"":"hide"}" style="${f.t=="textarea"?"grid-column:1/-1":""}"><label>${l}</label>${c}</div>`});
+ h+=`</div><div class="row">`;
+ if(m.btns)m.btns.forEach(([t,r,p])=>h+=`<button class="b ${p?"p":""}" onclick="calc(${r})">${t}</button>`);
+ else h+=`<button class="b" onclick="ejemplo()">Ejemplo</button><button class="b" onclick="limpiar()">Limpiar</button><button class="b p" onclick="calc()">CALCULAR</button>`;
+ h+=`</div>${m.cap?`<p class="cap">${m.cap}</p>`:""}`;$("form").innerHTML=h;
+ m.f.filter(f=>f.t=="select").forEach(f=>$("f_"+f.k).onchange=()=>{leer();dibujar()})}
+function ejemplo(){leer();Object.assign(V[cur],MODS[cur].ej(V[cur]));dibujar()}
+function limpiar(){const v=V[cur];MODS[cur].f.forEach(f=>{if(f.t!="select")v[f.k]=f.d||""});dibujar()}
+async function calc(raices){leer();const o=$("out");o.innerHTML='<p class="msg">Calculando…</p>';
+ const body=Object.assign({},V[cur]);if(cur=="graficador")body.raices=!!raices;
+ let r;try{r=await(await fetch("/"+cur,{method:"POST",body:JSON.stringify(body)})).json()}catch(e){o.innerHTML='<p class="err">⚠ No hay conexión con el servidor Python.</p>';return}
+ if(r.error){o.innerHTML=`<p class="err">⚠ ${r.error}</p>`;return}
+ let h="";if(r.resultado)h+=`<div class="res">${r.resultado}</div>`;if(r.nota)h+=`<div class="msg">${r.nota}</div>`;
+ if(r.fig)h+=`<img src="data:image/png;base64,${r.fig}">`;
+ if(r.inter){h+=r.inter.length?`<p class="msg">Intervalos detectados — elija uno:</p><select id="iv">${r.inter.map((x,i)=>`<option value="${i}">${x.txt}</option>`).join("")}</select><div class="row"><button class="b p" onclick='enviar(${JSON.stringify(r.f)},${JSON.stringify(r.inter)})'>Usar Xi y Xd en Ecuaciones no lineales</button></div>`:'<p class="msg">No se detectaron cruces con X en este rango. Pruebe otro rango.</p>'}
+ if(r.tabla)h+=`<div class="sc"><table><tr>${r.tabla.cols.map(c=>`<th>${c}</th>`).join("")}</tr>${r.tabla.rows.map(f=>`<tr>${f.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+ if(r.texto)h+=`<pre>${r.texto.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</pre>`;o.innerHTML=h}
+function enviar(f,iv){const x=iv[$("iv").value];V.ecuaciones=Object.assign(V.ecuaciones||{},{metodo:N[5],f:f,x0:x.xi,x1:x.xd});go("ecuaciones");$("out").innerHTML='<p class="msg">✔ Xi y Xd cargados. Presione CALCULAR.</p>'}
+function go(k){if(cur)leer();cur=k;[...$("nav").children].forEach(b=>b.classList.toggle("on",b.dataset.k==k));dibujar();$("out").innerHTML='<p class="msg">Ingrese los datos y presione el botón para ver el resultado.</p>'}
+Object.keys(MODS).forEach(k=>{const b=document.createElement("button");b.textContent=MODS[k].n;b.dataset.k=k;b.onclick=()=>go(k);$("nav").appendChild(b)});go("errores");
+</script></body></html>
