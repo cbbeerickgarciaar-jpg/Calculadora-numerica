@@ -14,7 +14,8 @@ GA, JO, JA, GS = "Gauss con pivotaje", "Jordan con pivotaje", "Jacobi", "Gauss-S
 CFG = dict(
     E=[M.E_ABS, M.E_REL, M.E_POR, M.E_RED, M.E_TRU, M.E_TOD, M.E_PRO, M.E_TAY],
     N=[MP, MN, M2, MS, MR, MB], S=[GA, JO, JA, GS],
-    I=[M.I_LIN, M.I_ADE, M.I_ATR, M.I_LAG, M.I_DD], P=[M.P_LIN, M.P_EXP, M.P_POT, M.P_CUA, M.P_SER])
+    I=[M.I_LIN, M.I_ADE, M.I_ATR, M.I_LAG, M.I_DD], P=[M.P_LIN, M.P_EXP, M.P_POT, M.P_CUA, M.P_SER],
+    DF=[M.DF_PRO, M.DF_REG, M.DF_CEN, M.DF_TOD], IT=[M.IT_TRA, M.IT_S13, M.IT_S13E, M.IT_S38])
 
 def png(f):
     b = io.BytesIO(); f.savefig(b, format="png", dpi=110, bbox_inches="tight")
@@ -115,6 +116,22 @@ def proyecciones(d):
     xs, ys = M.parsear_datos(d["D"]); xp = M.parsear_lista(d["p"], "valores de x") if d["p"].strip() else []
     return dict(texto=M.texto_regresion(m, xs, ys, xp), fig=png(M.mostrar_grafico_proyeccion(None, m, xs, ys, xp)))
 
+def diferenciacion(d):
+    f = d["f"].strip()
+    if not f: raise ValueError("Ingrese la función f(x).")
+    x0 = M.numero_exp(d["x0"]); h = M.numero_exp(d["h"])
+    r, nota, texto = M.texto_diferenciacion(d["metodo"], f, x0, h, d.get("exacta", ""))
+    return dict(resultado=r, nota=nota, texto=texto)
+
+def integracion(d):
+    f = d["f"].strip()
+    if not f: raise ValueError("Ingrese la función f(x).")
+    a = M.numero_exp(d["a"]); b = M.numero_exp(d["b"])
+    n = M.numero_exp(d["n"]) if d["metodo"] != M.IT_S13 else 2
+    real = M.numero_exp(d["real"]) if d.get("real", "").strip() else None
+    r, nota, texto = M.texto_integracion(d["metodo"], f, a, b, n, real)
+    return dict(resultado=r, nota=nota, texto=texto)
+
 def graficador(d):
     ecs = [l.strip() for l in d["e"].splitlines() if l.strip()]
     if not ecs: raise ValueError("Ingrese al menos una ecuación.")
@@ -146,7 +163,7 @@ def graficador(d):
     return dict(fig=png(f), f=fn, nota=("Se analizó la primera ecuación: " + fn) if len(ecs) > 1 else "",
                 inter=[dict(txt=f"raíz≈{r:.5g} en [{i[0]:.5g}, {i[1]:.5g}]", xi=f"{i[0]:.5g}", xd=f"{i[1]:.5g}") for r, i in zip(rs, iv)])
 
-API = dict(errores=errores, ecuaciones=ecuaciones, sistemas=sistemas, interpolacion=interpolacion, proyecciones=proyecciones, graficador=graficador)
+API = dict(errores=errores, ecuaciones=ecuaciones, sistemas=sistemas, interpolacion=interpolacion, proyecciones=proyecciones, diferenciacion=diferenciacion, integracion=integracion, graficador=graficador)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
