@@ -1510,3 +1510,185 @@ def mostrar_graficador(parent, ecuaciones, xmin, xmax):
 
 # =====================================================================
 # Clase principal
+
+
+# =====================================================================
+# DIFERENCIACIÓN E INTEGRACIÓN NUMÉRICA
+# =====================================================================
+
+DF_PRO = "Progresiva"
+DF_REG = "Regresiva"
+DF_CEN = "Central"
+DF_TOD = "Todas (comparar)"
+
+IT_TRA = "Trapecio"
+IT_S13 = "Simpson 1/3"
+IT_S13E = "Simpson 1/3 Extendido"
+IT_S38 = "Simpson 3/8"
+
+
+def numero_exp(texto):
+    """Número con coma o punto; también acepta constantes: pi/2, 2*pi..."""
+    texto = str(texto).strip()
+    if not texto:
+        raise ValueError("Hay un campo numérico vacío.")
+    try:
+        return numero(texto)
+    except ValueError:
+        try:
+            return float(evaluar_vars(texto, {}))
+        except (ValueError, TypeError):
+            raise ValueError(f"«{texto}» no es un número válido.")
+
+
+# ---------------------------- diferenciación -------------------------
+
+def texto_diferenciacion(metodo, funcion, x0, h, exacta=""):
+    """Devuelve (resultado, nota, texto) con f'(x0) por diferencias finitas."""
+    if h <= 0:
+        raise ValueError("El paso h debe ser mayor que 0.")
+
+    metodos = [DF_PRO, DF_REG, DF_CEN] if metodo == DF_TOD else [metodo]
+    puntos = {DF_PRO: (0, 1), DF_REG: (-1, 0), DF_CEN: (-1, 1)}
+    usados = sorted({k for m in metodos for k in puntos[m]})
+    nombre = {-1: "f(x₀−h)", 0: "f(x₀)  ", 1: "f(x₀+h)"}
+    fv = {k: evaluar(funcion, x0 + k * h) for k in usados}
+
+    if exacta.strip():
+        ref = evaluar(exacta.strip(), x0)
+        origen = "f'(x₀) exacta ingresada"
+    else:
+        try:
+            ref = derivada(funcion, x0)
+            origen = "referencia numérica (derivada central con h = 10⁻⁶)"
+        except ValueError:
+            ref = None          # p. ej. sqrt(x) en x₀ = 0: fuera de dominio
+            origen = ""
+
+    s = f"f(x) = {funcion}\nx₀ = {x0:.5f}      h = {h:g}\n\n"
+    for k in usados:
+        s += f"{nombre[k]} = f({x0 + k * h:.5f}) = {fv[k]:.6f}\n"
+    s += "\n"
+
+    res = {}
+    for m in metodos:
+        if m == DF_PRO:
+            v = (fv[1] - fv[0]) / h
+            s += (f"PROGRESIVA   f'(x₀) ≈ [f(x₀+h) − f(x₀)] / h\n"
+                  f"             = [{fv[1]:.6f} − {fv[0]:.6f}] / {h:g}"
+                  f" = {v:.6f}\n")
+        elif m == DF_REG:
+            v = (fv[0] - fv[-1]) / h
+            s += (f"REGRESIVA    f'(x₀) ≈ [f(x₀) − f(x₀−h)] / h\n"
+                  f"             = [{fv[0]:.6f} − {fv[-1]:.6f}] / {h:g}"
+                  f" = {v:.6f}\n")
+        else:
+            v = (fv[1] - fv[-1]) / (2 * h)
+            s += (f"CENTRAL      f'(x₀) ≈ [f(x₀+h) − f(x₀−h)] / 2h\n"
+                  f"             = [{fv[1]:.6f} − {fv[-1]:.6f}] / {2 * h:g}"
+                  f" = {v:.6f}\n")
+        e = abs(ref - v) if ref is not None else 0.0
+        s += (f"             Error absoluto = {e:.6f}\n\n" if ref is not None
+              else "\n")
+        res[m] = (v, e)
+
+    if ref is not None:
+        s += f"Valor de comparación: f'(x₀) = {ref:.6f}  ({origen})\n"
+    else:
+        s += ("No se pudo calcular el valor de comparación (la función no se "
+              "puede evaluar cerca de x₀).\nIngrese f'(x) exacta para ver el error.\n")
+
+    if len(metodos) == 1:
+        v = res[metodos[0]][0]
+        resultado = f"f'(x₀) ≈ {v:.6f}"
+        nota = f"Diferencia {metodos[0].lower()}, h = {h:g}."
+    else:
+        if ref is None:
+            resultado = "  ".join(f"{m}: {res[m][0]:.6f}" for m in metodos)
+            nota = "Sin valor de comparación no se puede elegir la mejor."
+        else:
+            mejor = min(res, key=lambda m: res[m][1])
+            resultado = f"Mejor aproximación: {mejor} = {res[mejor][0]:.6f}"
+            nota = "Se comparan las tres fórmulas; el error más pequeño gana."
+    return resultado, nota, s
+
+
+# ----------------------------- integración ---------------------------
+
+def _pesos_integracion(metodo, n):
+    if metodo == IT_TRA:
+        return [1] + [2] * (n - 1) + [1]
+    if metodo in (IT_S13, IT_S13E):
+        return [1] + [4 if i % 2 else 2 for i in range(1, n)] + [1]
+    return [1] + [2 if i % 3 == 0 else 3 for i in range(1, n)] + [1]
+
+
+def integrar_numerico(metodo, funcion, a, b, n):
+    """Devuelve dict con h, nodos, f(nodos), pesos, factor y valor."""
+    if metodo == IT_S13:
+        n = 2
+    if n < 1 or n != int(n):
+        raise ValueError("El número de intervalos n debe ser un entero positivo.")
+    n = int(n)
+    if n > 100000:
+        raise ValueError("n es demasiado grande (máximo 100000).")
+    if a == b:
+        raise ValueError("Los límites a y b no pueden ser iguales.")
+    if metodo == IT_S13E and n % 2:
+        raise ValueError("Simpson 1/3 extendido necesita n par.")
+    if metodo == IT_S38 and n % 3:
+        raise ValueError("Simpson 3/8 necesita n múltiplo de 3.")
+
+    h = (b - a) / n
+    xs = [a + i * h for i in range(n + 1)]
+    xs[-1] = b
+    fx = [evaluar(funcion, x) for x in xs]
+    pesos = _pesos_integracion(metodo, n)
+    factor = {IT_TRA: h / 2, IT_S13: h / 3, IT_S13E: h / 3,
+              IT_S38: 3 * h / 8}[metodo]
+    suma = sum(p * y for p, y in zip(pesos, fx))
+    return dict(n=n, h=h, x=xs, fx=fx, pesos=pesos,
+                factor=factor, suma=suma, valor=factor * suma)
+
+
+_FORMULA_INT = {
+    IT_TRA: "I ≈ (h/2)·[f(a) + 2·Σ f(xᵢ) + f(b)]",
+    IT_S13: "I ≈ (h/3)·[f(a) + 4·f(x₁) + f(b)]",
+    IT_S13E: "I ≈ (h/3)·[f(a) + 4·Σ f(impares) + 2·Σ f(pares) + f(b)]",
+    IT_S38: "I ≈ (3h/8)·[f(a) + 3·Σ f(xᵢ, i no múltiplo de 3) "
+            "+ 2·Σ f(xᵢ, i múltiplo de 3) + f(b)]",
+}
+
+
+def texto_integracion(metodo, funcion, a, b, n, real=None):
+    """Devuelve (resultado, nota, texto) con la integral definida."""
+    r = integrar_numerico(metodo, funcion, a, b, n)
+    n = r["n"]
+    if real is None:
+        real = integrar_numerico(IT_S13E, funcion, a, b, 2000)["valor"]
+        origen = "referencia numérica (Simpson 1/3 con n = 2000)"
+    else:
+        origen = "valor ingresado"
+
+    s = (f"f(x) = {funcion}\n"
+         f"Intervalo [{a:.5f}, {b:.5f}]     n = {n}\n"
+         f"h = (b − a) / n = ({b:.5f} − ({a:.5f})) / {n} = {r['h']:.6f}\n\n"
+         f"Fórmula ({metodo}):\n  {_FORMULA_INT[metodo]}\n\n")
+
+    if n <= 60:
+        filas = [[i, xi, yi, p] for i, (xi, yi, p)
+                 in enumerate(zip(r["x"], r["fx"], r["pesos"]))]
+        s += tabla_generica(["i", "xᵢ", "f(xᵢ)", "coef."], filas,
+                            ancho=13, dec=6) + "\n"
+    else:
+        s += f"(Tabla de nodos omitida: n = {n} > 60)\n\n"
+
+    s += (f"Suma ponderada = Σ coef·f(xᵢ) = {r['suma']:.6f}\n"
+          f"I ≈ {r['factor']:.6f} · {r['suma']:.6f} = {r['valor']:.6f}\n\n"
+          f"Valor real = {real:.6f}  ({origen})\n"
+          f"Error absoluto = |Vv − Va| = {abs(real - r['valor']):.6f}\n")
+    if real != 0:
+        er = abs(real - r["valor"]) / abs(real)
+        s += f"Error relativo = {er:.6f}   Porcentual = {er * 100:.4f} %\n"
+
+    return f"Integral ≈ {r['valor']:.6f}", f"{metodo}, n = {n}, h = {r['h']:.6f}.", s
