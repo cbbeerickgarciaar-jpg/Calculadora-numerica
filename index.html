@@ -30,7 +30,7 @@ img{max-width:100%;border-radius:12px;border:1px solid var(--bd);background:#fff
 <nav id="nav"></nav><main><div class="card" id="form"></div><div class="card" id="out"><p class="msg">Ingrese los datos y presione CALCULAR.</p></div></main>
 <script>
 const CFG=__CFG__,$=id=>document.getElementById(id),V={};
-const E=CFG.E,N=CFG.N,S=CFG.S,I=CFG.I,P=CFG.P,inn=(v,a)=>a.includes(v);
+const E=CFG.E,N=CFG.N,S=CFG.S,I=CFG.I,P=CFG.P,DF=CFG.DF,IT=CFG.IT,inn=(v,a)=>a.includes(v);
 const MODS={
 errores:{n:"Errores y Taylor",f:[
  {k:"tema",l:"Tema",t:"select",o:E},
@@ -66,6 +66,17 @@ proyecciones:{n:"Proyecciones",f:[
  {k:"p",l:v=>v.metodo==P[4]?"Períodos a proyectar (cantidad)":"Valores de x a proyectar (separados por espacio)"}],
  ej:v=>({[P[0]]:{D:"1 2.1\n2 3.9\n3 6.2\n4 7.8\n5 10.1",p:"6 7"},[P[1]]:{D:"1 2.7\n2 7.4\n3 20.1\n4 54.6\n5 148",p:"6"},[P[2]]:{D:"1 1.1\n2 4.2\n3 8.8\n4 16.3\n5 24.7",p:"6"},[P[3]]:{D:"0 1\n1 2.8\n2 8.9\n3 19.2\n4 34.1\n5 52.9",p:"6"},[P[4]]:{D:"348 820 668 700 366 932 683 831 459 1053 829 939 487 1217 909 1078",p:"4"}}[v.metodo]),
  cap:"Exponencial: y > 0 | Potencial: x > 0 e y > 0 | Cuadrática: mínimo 3 puntos"},
+diferenciacion:{n:"Diferenciación",f:[
+ {k:"metodo",l:"Método",t:"select",o:DF},{k:"f",l:"Función f(x)"},{k:"x0",l:"Punto x₀"},{k:"h",l:"Paso h",d:"0.1"},
+ {k:"exacta",l:"f'(x) exacta (opcional, para calcular el error)"}],
+ ej:v=>({f:"3*x**3 - 2*x",x0:"1",h:"0.1",exacta:"9*x**2 - 2"}),
+ cap:"Progresiva: [f(x₀+h)−f(x₀)]/h · Regresiva: [f(x₀)−f(x₀−h)]/h · Central: [f(x₀+h)−f(x₀−h)]/2h. Si no escribe f'(x), se compara con una derivada numérica fina."},
+integracion:{n:"Integración",f:[
+ {k:"metodo",l:"Método",t:"select",o:IT},{k:"f",l:"Función f(x)"},{k:"a",l:"Límite inferior a"},{k:"b",l:"Límite superior b"},
+ {k:"n",l:v=>v.metodo==IT[2]?"Intervalos n (par)":v.metodo==IT[3]?"Intervalos n (múltiplo de 3)":"Intervalos n",d:"6",v:v=>v.metodo!=IT[1]},
+ {k:"real",l:"Valor real (opcional)"}],
+ ej:v=>({[IT[0]]:{f:"x*exp(x**2)",a:"-1",b:"2",n:"6",real:"25.9401"},[IT[1]]:{f:"1+4*sin(x)",a:"0",b:"pi/2",real:"5.5708"},[IT[2]]:{f:"1/x",a:"1",b:"2",n:"4",real:"0.693147"},[IT[3]]:{f:"sqrt(1+x**2)",a:"1",b:"1.8",n:"3"}}[v.metodo]),
+ cap:"Simpson 1/3 usa n = 2 (una aplicación). Los límites aceptan pi: por ejemplo pi/2. Sin valor real, el error se calcula contra una referencia numérica."},
 graficador:{n:"Graficador",f:[{k:"e",l:"Una ecuación por línea (ejemplos: x^2, sin(x), 2x+3)",t:"textarea",d:"x^2\nsin(x)"},{k:"a",l:"X mínimo",d:"-10"},{k:"b",l:"X máximo",d:"10"}],
  btns:[["GRAFICAR",0,1],["BUSCAR RAÍCES Y Xi / Xd",1,0]]}};
 let cur;
