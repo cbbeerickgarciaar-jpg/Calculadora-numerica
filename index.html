@@ -25,12 +25,192 @@ pre{background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:1
 .sc{overflow:auto;max-height:380px;margin-top:8px}table{border-collapse:collapse;width:100%;font:12.5px Consolas,monospace}
 th{position:sticky;top:0;background:var(--ac);color:#fff;padding:7px 9px}td{padding:6px 9px;text-align:center;border-bottom:1px solid var(--bd)}
 img{max-width:100%;border-radius:12px;border:1px solid var(--bd);background:#fff;margin-top:8px}h3{margin:0 0 12px;font-size:17px}.hide{display:none}.cap{color:var(--mu);font-size:12px;margin-top:10px}
+.pl{margin-top:10px;border:1px solid var(--bd);border-radius:12px;overflow:hidden;background:var(--card)}
+.ptt{font-weight:700;font-size:13px;padding:10px 12px 0}
+.pbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px}
+.pbar button{border:1px solid var(--bd);background:var(--in);color:var(--tx);border-radius:8px;padding:5px 10px;font-weight:600;font-size:13px;cursor:pointer}
+.pbar button:hover{border-color:var(--ac)}.pbar .ph{color:var(--mu);font-size:11px;margin-left:auto}
+.pc{position:relative;line-height:0}.pc canvas{width:100%;display:block;cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px 9px;font:12px/1.45 Consolas,monospace;box-shadow:0 4px 14px rgba(0,0,0,.2);display:none;white-space:nowrap}
+.lg{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 12px 11px;font-size:12px}
+.lg span{cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--tx)}
+.lg i{width:16px;height:4px;border-radius:2px;display:inline-block}.lg .off{opacity:.35;text-decoration:line-through}
 </style></head><body>
-<header><h1>🧮 Calculadora Numérica</h1><p>Python hace los cálculos · HTML es la interfaz</p></header>
+<header><h1>🧮 Calculadora Numérica</p></header>
 <nav id="nav"></nav><main><div class="card" id="form"></div><div class="card" id="out"><p class="msg">Ingrese los datos y presione CALCULAR.</p></div></main>
 <script>
 const CFG=__CFG__,$=id=>document.getElementById(id),V={};
 const E=CFG.E,N=CFG.N,S=CFG.S,I=CFG.I,P=CFG.P,DF=CFG.DF,IT=CFG.IT,inn=(v,a)=>a.includes(v);
+class Plot{
+ constructor(host,d){
+  const pal=["#1769aa","#d35400","#16803c","#8e44ad","#8e6e23","#c0392b"];
+  this.host=host;this.d=d;this.hid={};this.seq=0;this.tm=null;this.ptr=new Map();this.hov=null;this.autoY=true;this.W=0;this.H=0;
+  this.M={l:56,r:14,t:10,b:30};
+  this.cv=(d.curvas||[]).map((c,i)=>Object.assign({c:pal[i%6]},c));
+  this.cp=d.capas||[];
+  let a=d.a,b=d.b;if(!(b>a)){a=(a||0)-1;b=(b||0)+1}
+  this.home={x0:a,x1:b};this.v={x0:a,x1:b,y0:-1,y1:1};
+  host.innerHTML=`<div class="pl"><div class="ptt">${this.esc(d.titulo||"Gráfica")}</div>
+  <div class="pbar"><button data-a="in" title="Acercar">＋</button><button data-a="out" title="Alejar">−</button><button data-a="fit" title="Ajustar el eje Y a lo visible">↕ Ajustar Y</button><button data-a="reset" title="Volver a la vista inicial">⟲ Restablecer</button><button data-a="png" title="Guardar como imagen">⬇ PNG</button><span class="ph">Rueda: zoom · Mayús+rueda: ambos ejes · Arrastrar: mover · Doble clic: restablecer</span></div>
+  <div class="pc"><canvas></canvas><div class="tip"></div></div><div class="lg"></div></div>`;
+  this.canvas=host.querySelector("canvas");this.ctx=this.canvas.getContext("2d");this.tip_=host.querySelector(".tip");this.pc=host.querySelector(".pc");
+  host.querySelectorAll(".pbar button").forEach(bn=>bn.onclick=()=>this.act(bn.dataset.a));
+  this.legend();this.bind();this.fitY();
+  this.ro=new ResizeObserver(()=>this.size());this.ro.observe(this.pc);
+  this.mq=window.matchMedia("(prefers-color-scheme: dark)");this.mql=()=>this.draw();
+  if(this.mq.addEventListener)this.mq.addEventListener("change",this.mql);
+  this.size();
+ }
+ destroy(){clearTimeout(this.tm);this.seq++;if(this.ro)this.ro.disconnect();if(this.mq&&this.mq.removeEventListener)this.mq.removeEventListener("change",this.mql)}
+ esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+ colors(){const c=getComputedStyle(document.documentElement),g=k=>c.getPropertyValue(k).trim()||"#888";return{bg:g("--card"),tx:g("--tx"),mu:g("--mu"),bd:g("--bd")}}
+ get pw(){return this.W-this.M.l-this.M.r}
+ get ph(){return this.H-this.M.t-this.M.b}
+ size(){
+  const W=Math.floor(this.pc.clientWidth);if(!W)return;
+  const H=Math.round(Math.max(280,Math.min(460,W*.62))),dpr=window.devicePixelRatio||1;
+  this.W=W;this.H=H;this.dpr=dpr;this.canvas.width=Math.round(W*dpr);this.canvas.height=Math.round(H*dpr);
+  this.canvas.style.height=H+"px";this.draw();
+ }
+ legend(){
+  const it=[];
+  this.cv.forEach((c,i)=>it.push(["c"+i,c.c,c.l||c.e||"f(x)"]));
+  this.cp.forEach((l,i)=>{if(l.l)it.push(["l"+i,l.c,l.l])});
+  const lg=this.host.querySelector(".lg");
+  lg.innerHTML=it.map(([k,c,t])=>`<span data-k="${k}" class="${this.hid[k]?"off":""}"><i style="background:${c}"></i>${this.esc(t)}</span>`).join("");
+  lg.querySelectorAll("span").forEach(s=>s.onclick=()=>{this.hid[s.dataset.k]=!this.hid[s.dataset.k];this.legend();if(this.autoY)this.fitY();this.draw()});
+ }
+ act(a){
+  const M=this.M;
+  if(a=="in")this.zoom(.7,M.l+this.pw/2,M.t+this.ph/2);
+  else if(a=="out")this.zoom(1/.7,M.l+this.pw/2,M.t+this.ph/2);
+  else if(a=="fit"){this.autoY=true;this.fitY();this.draw()}
+  else if(a=="reset")this.reset();
+  else if(a=="png")this.canvas.toBlob(b=>{const l=document.createElement("a");l.href=URL.createObjectURL(b);l.download="grafica.png";l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1500)});
+ }
+ reset(){this.v.x0=this.home.x0;this.v.x1=this.home.x1;this.autoY=true;this.fitY();this.draw();this.refetch()}
+ fitY(){
+  const v=this.v,ys=[];let lo=0,hi=1;
+  this.cv.forEach((c,i)=>{if(this.hid["c"+i])return;for(let k=0;k<c.x.length;k++){const y=c.y[k];if(y!==null&&c.x[k]>=v.x0&&c.x[k]<=v.x1)ys.push(y)}});
+  ys.sort((p,q)=>p-q);
+  if(ys.length){const n=ys.length;if(n<20){lo=ys[0];hi=ys[n-1]}else{lo=ys[Math.floor(n*.02)];hi=ys[Math.min(n-1,Math.ceil(n*.98)-1)]}}
+  this.cp.forEach((l,i)=>{if(this.hid["l"+i]||l.t=="linea")return;l.pts.forEach(p=>{if(p[0]>=v.x0&&p[0]<=v.x1){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}})});
+  const pad=(hi-lo)*.08||1;v.y0=lo-pad;v.y1=hi+pad;
+ }
+ ticks(a,b,n){
+  const raw=(b-a)/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/mag,st=(f<1.5?1:f<3.5?2:f<7.5?5:10)*mag,out=[];
+  for(let k=Math.ceil(a/st-1e-9);k*st<=b+st*1e-9;k++)out.push(+(k*st).toPrecision(12));
+  return{st,out};
+ }
+ fmt(v,st){
+  if(v===0)return"0";const a=Math.abs(v);if(a>=1e6||a<1e-4)return v.toExponential(1);
+  return v.toFixed(Math.min(10,Math.max(0,-Math.floor(Math.log10(st)+1e-9))));
+ }
+ yAt(c,x){
+  const xs=c.x;let lo=0,hi=xs.length-1;if(!xs.length||x<xs[0]||x>xs[hi])return null;
+  while(hi-lo>1){const m=(lo+hi)>>1;if(xs[m]<=x)lo=m;else hi=m}
+  const y0=c.y[lo],y1=c.y[hi];if(y0===null||y1===null)return null;
+  return y0+(x-xs[lo])/((xs[hi]-xs[lo])||1)*(y1-y0);
+ }
+ draw(){
+  if(!this.W)return;
+  const c=this.ctx,W=this.W,H=this.H,M=this.M,v=this.v,pw=this.pw,ph=this.ph,col=this.colors();
+  const sx=x=>M.l+(x-v.x0)/(v.x1-v.x0)*pw,sy=y=>M.t+ph-(y-v.y0)/(v.y1-v.y0)*ph;
+  c.setTransform(this.dpr,0,0,this.dpr,0,0);c.setLineDash([]);c.globalAlpha=1;
+  c.fillStyle=col.bg;c.fillRect(0,0,W,H);
+  const tx=this.ticks(v.x0,v.x1,Math.max(3,Math.round(pw/90))),ty=this.ticks(v.y0,v.y1,Math.max(3,Math.round(ph/55)));
+  c.font="11px system-ui,sans-serif";c.lineWidth=1;c.strokeStyle=col.bd;c.fillStyle=col.mu;
+  c.textAlign="center";c.textBaseline="top";
+  tx.out.forEach(t=>{const X=Math.round(sx(t))+.5;c.beginPath();c.moveTo(X,M.t);c.lineTo(X,M.t+ph);c.stroke();c.fillText(this.fmt(t,tx.st),X,M.t+ph+7)});
+  c.textAlign="right";c.textBaseline="middle";
+  ty.out.forEach(t=>{const Y=Math.round(sy(t))+.5;c.beginPath();c.moveTo(M.l,Y);c.lineTo(M.l+pw,Y);c.stroke();c.fillText(this.fmt(t,ty.st),M.l-6,Y)});
+  c.strokeStyle=col.mu;c.strokeRect(M.l+.5,M.t+.5,pw,ph);
+  c.save();c.beginPath();c.rect(M.l,M.t,pw,ph);c.clip();
+  c.strokeStyle=col.tx;c.lineWidth=1.3;
+  if(v.y0<0&&v.y1>0){const Y=Math.round(sy(0))+.5;c.beginPath();c.moveTo(M.l,Y);c.lineTo(M.l+pw,Y);c.stroke()}
+  if(v.x0<0&&v.x1>0){const X=Math.round(sx(0))+.5;c.beginPath();c.moveTo(X,M.t);c.lineTo(X,M.t+ph);c.stroke()}
+  // áreas
+  this.cp.forEach((l,i)=>{if(l.t!="area"||this.hid["l"+i])return;
+   c.beginPath();l.pts.forEach((p,k)=>k?c.lineTo(sx(p[0]),sy(p[1])):c.moveTo(sx(p[0]),sy(p[1])));c.closePath();
+   c.globalAlpha=l.a||.25;c.fillStyle=l.c;c.fill();c.globalAlpha=1;c.strokeStyle=l.c;c.lineWidth=1;c.stroke()});
+  // curvas
+  this.cv.forEach((cu,i)=>{if(this.hid["c"+i])return;
+   c.strokeStyle=cu.c;c.lineWidth=2.2;c.setLineDash(cu.dash?[7,5]:[]);c.lineJoin="round";
+   let pen=false,py=0;c.beginPath();
+   for(let k=0;k<cu.x.length;k++){const y=cu.y[k];if(y===null){pen=false;continue}
+    const X=sx(cu.x[k]),Y=sy(y);if(pen&&Math.abs(Y-py)<3*ph)c.lineTo(X,Y);else c.moveTo(X,Y);pen=true;py=Y}
+   c.stroke();c.setLineDash([])});
+  // líneas
+  this.cp.forEach((l,i)=>{if(l.t!="linea"||this.hid["l"+i])return;
+   c.strokeStyle=l.c;c.lineWidth=l.w||2;c.globalAlpha=l.a||1;c.setLineDash(l.dash?[7,5]:[]);
+   c.beginPath();l.pts.forEach((p,k)=>k?c.lineTo(sx(p[0]),sy(p[1])):c.moveTo(sx(p[0]),sy(p[1])));c.stroke();
+   c.setLineDash([]);c.globalAlpha=1});
+  // puntos
+  this.cp.forEach((l,i)=>{if(l.t!="puntos"||this.hid["l"+i])return;
+   l.pts.forEach(p=>{const X=sx(p[0]),Y=sy(p[1]);if(X<M.l-20||X>M.l+pw+20||Y<M.t-20||Y>M.t+ph+20)return;
+    c.beginPath();c.arc(X,Y,l.r||4,0,7);c.fillStyle=l.c;c.fill();c.lineWidth=1.5;c.strokeStyle=col.bg;c.stroke();
+    if(p[2]){c.font="11px system-ui,sans-serif";c.textAlign="left";c.textBaseline="bottom";c.lineWidth=3;c.strokeStyle=col.bg;c.strokeText(p[2],X+7,Y-6);c.fillStyle=col.tx;c.fillText(p[2],X+7,Y-6)}})});
+  // cursor
+  let tip="";
+  if(this.hov!==null){
+   const x=v.x0+(this.hov-M.l)/pw*(v.x1-v.x0),X=sx(x);
+   c.strokeStyle=col.mu;c.lineWidth=1;c.setLineDash([4,4]);c.beginPath();c.moveTo(X+.5,M.t);c.lineTo(X+.5,M.t+ph);c.stroke();c.setLineDash([]);
+   tip=`<b>x = ${+x.toPrecision(6)}</b>`;
+   this.cv.forEach((cu,i)=>{if(this.hid["c"+i])return;const y=this.yAt(cu,x);if(y===null)return;
+    c.beginPath();c.arc(X,sy(y),4.5,0,7);c.fillStyle=cu.c;c.fill();c.lineWidth=1.5;c.strokeStyle=col.bg;c.stroke();
+    tip+=`<br><span style="color:${cu.c}">●</span> ${this.esc((cu.l||"y").slice(0,28))}: ${+y.toPrecision(6)}`});
+  }
+  c.restore();
+  const t=this.tip_;
+  if(tip){t.innerHTML=tip;t.style.display="block";const w=t.offsetWidth;let L=this.hov+14;if(L+w>W-4)L=this.hov-14-w;t.style.left=Math.max(4,L)+"px";t.style.top=(M.t+8)+"px"}
+  else t.style.display="none";
+ }
+ zoom(f,px,py,both){
+  const v=this.v,M=this.M,fx=(px-M.l)/this.pw,fy=1-(py-M.t)/this.ph,xonly=this.autoY&&!both;
+  const w=(v.x1-v.x0)*f,h=(v.y1-v.y0)*f,cx=v.x0+fx*(v.x1-v.x0),cy=v.y0+fy*(v.y1-v.y0);
+  if(w<1e-12||h<1e-12||w>1e12)return;
+  v.x0=cx-fx*w;v.x1=cx+(1-fx)*w;
+  if(xonly)this.fitY();else{v.y0=cy-fy*h;v.y1=cy+(1-fy)*h;this.autoY=false}
+  this.after();
+ }
+ after(){this.draw();clearTimeout(this.tm);this.tm=setTimeout(()=>this.refetch(),160)}
+ refetch(){
+  const idx=[],es=[];this.cv.forEach((c,i)=>{if(c.e){idx.push(i);es.push(c.e)}});if(!es.length)return;
+  const v=this.v,w=v.x1-v.x0,seq=++this.seq;
+  fetch("/muestrear",{method:"POST",body:JSON.stringify({e:es,a:v.x0-w*.3,b:v.x1+w*.3,n:Math.round(this.pw*1.4)})})
+   .then(r=>r.json()).then(r=>{if(seq!==this.seq||!r.curvas)return;r.curvas.forEach((m,k)=>{this.cv[idx[k]].x=m.x;this.cv[idx[k]].y=m.y});if(this.autoY)this.fitY();this.draw()}).catch(()=>{});
+ }
+ bind(){
+  const cv=this.canvas;cv.style.touchAction="none";
+  const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+  cv.addEventListener("wheel",e=>{e.preventDefault();const[x,y]=pos(e);this.zoom(e.deltaY<0?.8:1.25,x,y,e.shiftKey)},{passive:false});
+  cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);this.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});this.moved=false;
+   if(e.pointerType!="mouse"){this.hov=pos(e)[0];this.draw()}});
+  cv.addEventListener("pointermove",e=>{
+   const[px]=pos(e),M=this.M,v=this.v;
+   if(this.ptr.has(e.pointerId)){
+    const p=this.ptr.get(e.pointerId);
+    if(this.ptr.size==1){
+     const dx=e.clientX-p.x,dy=e.clientY-p.y,kx=(v.x1-v.x0)/this.pw,ky=(v.y1-v.y0)/this.ph;
+     v.x0-=dx*kx;v.x1-=dx*kx;v.y0+=dy*ky;v.y1+=dy*ky;this.autoY=false;this.moved=true;
+    }else if(this.ptr.size==2){
+     const o=[...this.ptr.entries()].find(([id])=>id!=e.pointerId)[1];
+     const d0=Math.hypot(p.x-o.x,p.y-o.y),d1=Math.hypot(e.clientX-o.x,e.clientY-o.y);
+     if(d0>0&&d1>0){const r=cv.getBoundingClientRect();this.zoom(d0/d1,(e.clientX+o.x)/2-r.left,(e.clientY+o.y)/2-r.top)}
+     this.moved=true;
+    }
+    p.x=e.clientX;p.y=e.clientY;
+   }
+   this.hov=(px>=M.l&&px<=M.l+this.pw)?px:null;
+   if(this.moved)this.after();else this.draw();
+  });
+  const fin=e=>{this.ptr.delete(e.pointerId);if(this.moved&&!this.ptr.size){this.moved=false;this.after()}};
+  cv.addEventListener("pointerup",fin);cv.addEventListener("pointercancel",fin);
+  cv.addEventListener("pointerleave",e=>{if(e.pointerType=="mouse"){this.hov=null;this.draw()}});
+  cv.addEventListener("dblclick",()=>this.reset());
+ }
+}
+let PL=null;
 const MODS={
 errores:{n:"Errores y Taylor",f:[
  {k:"tema",l:"Tema",t:"select",o:E},
@@ -70,13 +250,13 @@ diferenciacion:{n:"Diferenciación",f:[
  {k:"metodo",l:"Método",t:"select",o:DF},{k:"f",l:"Función f(x)"},{k:"x0",l:"Punto x₀"},{k:"h",l:"Paso h",d:"0.1"},
  {k:"exacta",l:"f'(x) exacta (opcional, para calcular el error)"}],
  ej:v=>({f:"3*x**3 - 2*x",x0:"1",h:"0.1",exacta:"9*x**2 - 2"}),
- cap:"Progresiva: [f(x₀+h)−f(x₀)]/h · Regresiva: [f(x₀)−f(x₀−h)]/h · Central: [f(x₀+h)−f(x₀−h)]/2h. Si no escribe f'(x), se compara con una derivada numérica fina."},
+ cap:"Desarrollo paso a paso con fórmulas, sustitución, errores (absoluto, relativo, porcentual y de truncamiento) y efecto de h. Sin f'(x) exacta se compara con una derivada numérica fina."},
 integracion:{n:"Integración",f:[
  {k:"metodo",l:"Método",t:"select",o:IT},{k:"f",l:"Función f(x)"},{k:"a",l:"Límite inferior a"},{k:"b",l:"Límite superior b"},
  {k:"n",l:v=>v.metodo==IT[2]?"Intervalos n (par)":v.metodo==IT[3]?"Intervalos n (múltiplo de 3)":"Intervalos n",d:"6",v:v=>v.metodo!=IT[1]},
  {k:"real",l:"Valor real (opcional)"}],
  ej:v=>({[IT[0]]:{f:"x*exp(x**2)",a:"-1",b:"2",n:"6",real:"25.9401"},[IT[1]]:{f:"1+4*sin(x)",a:"0",b:"pi/2",real:"5.5708"},[IT[2]]:{f:"1/x",a:"1",b:"2",n:"4",real:"0.693147"},[IT[3]]:{f:"sqrt(1+x**2)",a:"1",b:"1.8",n:"3"}}[v.metodo]),
- cap:"Simpson 1/3 usa n = 2 (una aplicación). Los límites aceptan pi: por ejemplo pi/2. Sin valor real, el error se calcula contra una referencia numérica."},
+ cap:"Desarrollo paso a paso: h, nodos, fórmula, resultado, errores (absoluto, relativo, porcentual, cota teórica) y efecto de n. Simpson 1/3 usa n = 2. Los límites aceptan pi (ej.: pi/2)."},
 graficador:{n:"Graficador",f:[{k:"e",l:"Una ecuación por línea (ejemplos: x^2, sin(x), 2x+3)",t:"textarea",d:"x^2\nsin(x)"},{k:"a",l:"X mínimo",d:"-10"},{k:"b",l:"X máximo",d:"10"}],
  btns:[["GRAFICAR",0,1],["BUSCAR RAÍCES Y Xi / Xd",1,0]]}};
 let cur;
@@ -101,10 +281,10 @@ async function calc(raices){leer();const o=$("out");o.innerHTML='<p class="msg">
  let r;try{r=await(await fetch("/"+cur,{method:"POST",body:JSON.stringify(body)})).json()}catch(e){o.innerHTML='<p class="err">⚠ No hay conexión con el servidor Python.</p>';return}
  if(r.error){o.innerHTML=`<p class="err">⚠ ${r.error}</p>`;return}
  let h="";if(r.resultado)h+=`<div class="res">${r.resultado}</div>`;if(r.nota)h+=`<div class="msg">${r.nota}</div>`;
- if(r.fig)h+=`<img src="data:image/png;base64,${r.fig}">`;
+ if(r.plot)h+='<div id="plot"></div>';else if(r.fig)h+=`<img src="data:image/png;base64,${r.fig}">`;
  if(r.inter){h+=r.inter.length?`<p class="msg">Intervalos detectados — elija uno:</p><select id="iv">${r.inter.map((x,i)=>`<option value="${i}">${x.txt}</option>`).join("")}</select><div class="row"><button class="b p" onclick='enviar(${JSON.stringify(r.f)},${JSON.stringify(r.inter)})'>Usar Xi y Xd en Ecuaciones no lineales</button></div>`:'<p class="msg">No se detectaron cruces con X en este rango. Pruebe otro rango.</p>'}
  if(r.tabla)h+=`<div class="sc"><table><tr>${r.tabla.cols.map(c=>`<th>${c}</th>`).join("")}</tr>${r.tabla.rows.map(f=>`<tr>${f.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
- if(r.texto)h+=`<pre>${r.texto.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</pre>`;o.innerHTML=h}
+ if(r.texto)h+=`<pre>${r.texto.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</pre>`;if(PL){PL.destroy();PL=null}o.innerHTML=h;if(r.plot)PL=new Plot($("plot"),r.plot)}
 function enviar(f,iv){const x=iv[$("iv").value];V.ecuaciones=Object.assign(V.ecuaciones||{},{metodo:N[5],f:f,x0:x.xi,x1:x.xd});go("ecuaciones");$("out").innerHTML='<p class="msg">✔ Xi y Xd cargados. Presione CALCULAR.</p>'}
 function go(k){if(cur)leer();cur=k;[...$("nav").children].forEach(b=>b.classList.toggle("on",b.dataset.k==k));dibujar();$("out").innerHTML='<p class="msg">Ingrese los datos y presione el botón para ver el resultado.</p>'}
 Object.keys(MODS).forEach(k=>{const b=document.createElement("button");b.textContent=MODS[k].n;b.dataset.k=k;b.onclick=()=>go(k);$("nav").appendChild(b)});go("errores");
