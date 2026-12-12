@@ -78,8 +78,10 @@ def ecuaciones(d):
         filas, raiz, ok, extra = (M.metodo_regula_falsi if m == MR else M.metodo_biseccion)(f, a, b, tol, lim)
         for r in filas: inter.append((r[1], r[2])); it.append(r[3])
     nota = (f"Convergió en {len(filas)} iteración(es)." if ok else "No se alcanzó la tolerancia.") + ("   " + extra if extra else "")
-    fg = M.mostrar_grafico_ecuacion(None, f, m, dict(funcion=f, metodo=m, raiz=raiz, iteraciones=it, pares=pares, intervalos=inter, g=g, a=a, b=b))
-    return dict(resultado=f"Raíz aproximada: {raiz:.5f}", nota=nota, fig=png(fg), tabla=tabla(enc, filas))
+    datos = dict(funcion=f, metodo=m, raiz=raiz, iteraciones=it, pares=pares, intervalos=inter, g=g, a=a, b=b)
+    try: gr = dict(plot=M.plot_ecuacion(f, m, datos))
+    except Exception: gr = dict(fig=png(M.mostrar_grafico_ecuacion(None, f, m, datos)))
+    return dict(resultado=f"Raíz aproximada: {raiz:.5f}", nota=nota, tabla=tabla(enc, filas), **gr)
 
 def sistemas(d):
     m = d["metodo"]; A = M.parsear_matriz(d["M"]); n = len(A)
@@ -112,16 +114,16 @@ def proyecciones(d):
         ys = M.parsear_lista(d["D"], "valores de la serie")
         try: per = int(d["p"]) if d["p"].strip() else 0
         except ValueError: raise ValueError("Los períodos a proyectar deben ser un número entero.")
-        return dict(texto=M.texto_serie_tiempo(ys, 4, per), fig=png(M.mostrar_grafico_proyeccion(None, m, list(range(1, len(ys) + 1)), ys, [])))
+        return dict(texto=M.texto_serie_tiempo(ys, 4, per), plot=M.plot_proyeccion(m, list(range(1, len(ys) + 1)), ys, []))
     xs, ys = M.parsear_datos(d["D"]); xp = M.parsear_lista(d["p"], "valores de x") if d["p"].strip() else []
-    return dict(texto=M.texto_regresion(m, xs, ys, xp), fig=png(M.mostrar_grafico_proyeccion(None, m, xs, ys, xp)))
+    return dict(texto=M.texto_regresion(m, xs, ys, xp), plot=M.plot_proyeccion(m, xs, ys, xp))
 
 def diferenciacion(d):
     f = d["f"].strip()
     if not f: raise ValueError("Ingrese la función f(x).")
     x0 = M.numero_exp(d["x0"]); h = M.numero_exp(d["h"])
-    r, nota, texto = M.texto_diferenciacion(d["metodo"], f, x0, h, d.get("exacta", ""))
-    return dict(resultado=r, nota=nota, texto=texto)
+    r, nota, texto, plot = M.texto_diferenciacion(d["metodo"], f, x0, h, d.get("exacta", ""))
+    return dict(resultado=r, nota=nota, texto=texto, plot=plot)
 
 def integracion(d):
     f = d["f"].strip()
@@ -129,8 +131,13 @@ def integracion(d):
     a = M.numero_exp(d["a"]); b = M.numero_exp(d["b"])
     n = M.numero_exp(d["n"]) if d["metodo"] != M.IT_S13 else 2
     real = M.numero_exp(d["real"]) if d.get("real", "").strip() else None
-    r, nota, texto = M.texto_integracion(d["metodo"], f, a, b, n, real)
-    return dict(resultado=r, nota=nota, texto=texto)
+    r, nota, texto, plot = M.texto_integracion(d["metodo"], f, a, b, n, real)
+    return dict(resultado=r, nota=nota, texto=texto, plot=plot)
+
+def muestrear(d):
+    """Nuevos puntos de las curvas cuando el usuario acerca o mueve el gráfico."""
+    es = [str(e) for e in d["e"]][:8]
+    return dict(curvas=M.muestrear(es, float(d["a"]), float(d["b"]), int(d.get("n", 800))))
 
 def graficador(d):
     ecs = [l.strip() for l in d["e"].splitlines() if l.strip()]
@@ -139,7 +146,7 @@ def graficador(d):
     if not (math.isfinite(a) and math.isfinite(b) and a < b): raise ValueError("El X mínimo debe ser menor que el X máximo.")
     if not d.get("raices"):
         for e in ecs: M.evaluar(e, 0.37)
-        return dict(fig=png(M.mostrar_graficador(None, ecs, a, b)))
+        return dict(plot=M.plot_graficador(ecs, a, b))
     fn = ecs[0]; xs = [a + (b - a) * i / 1200 for i in range(1201)]; ys = []
     for x in xs:
         try:
@@ -153,17 +160,10 @@ def graficador(d):
             elif y1 * y2 < 0:
                 xr = xs[i] - y1 * (xs[i + 1] - xs[i]) / (y2 - y1)
                 if not rs or abs(xr - rs[-1]) > (b - a) / 500: rs.append(xr); iv.append((xs[i], xs[i + 1]))
-    f = Figure(figsize=(8.5, 4.6)); ax = f.add_subplot(111)
-    ax.plot(xs, ys, color="#1769aa", lw=2, label=f"f(x) = {fn}"); ax.axhline(0, color="black", lw=1); ax.axvline(0, color="#777", lw=.7)
-    ax.grid(True, ls=":", alpha=.6); ax.set_title("Análisis de raíces e intervalos")
-    if rs:
-        ax.scatter(rs, [0] * len(rs), color="#198754", s=55, zorder=5, label="Cruces con X")
-        for r in rs: ax.annotate(f"x≈{r:.4g}", (r, 0), xytext=(5, 12), textcoords="offset points", fontsize=8)
-    ax.legend(loc="best"); f.tight_layout()
-    return dict(fig=png(f), f=fn, nota=("Se analizó la primera ecuación: " + fn) if len(ecs) > 1 else "",
+    return dict(plot=M.plot_graficador([fn], a, b, rs), f=fn, nota=("Se analizó la primera ecuación: " + fn) if len(ecs) > 1 else "",
                 inter=[dict(txt=f"raíz≈{r:.5g} en [{i[0]:.5g}, {i[1]:.5g}]", xi=f"{i[0]:.5g}", xd=f"{i[1]:.5g}") for r, i in zip(rs, iv)])
 
-API = dict(errores=errores, ecuaciones=ecuaciones, sistemas=sistemas, interpolacion=interpolacion, proyecciones=proyecciones, diferenciacion=diferenciacion, integracion=integracion, graficador=graficador)
+API = dict(errores=errores, ecuaciones=ecuaciones, sistemas=sistemas, interpolacion=interpolacion, proyecciones=proyecciones, diferenciacion=diferenciacion, integracion=integracion, muestrear=muestrear, graficador=graficador)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
