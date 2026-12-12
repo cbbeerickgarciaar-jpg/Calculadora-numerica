@@ -1513,7 +1513,8 @@ def mostrar_graficador(parent, ecuaciones, xmin, xmax):
 
 
 # =====================================================================
-# DIFERENCIACIÓN E INTEGRACIÓN NUMÉRICA
+# DIFERENCIACIÓN E INTEGRACIÓN NUMÉRICA (desarrollo paso a paso)
+# + DATOS PARA EL GRAFICADOR INTERACTIVO
 # =====================================================================
 
 DF_PRO = "Progresiva"
@@ -1525,6 +1526,10 @@ IT_TRA = "Trapecio"
 IT_S13 = "Simpson 1/3"
 IT_S13E = "Simpson 1/3 Extendido"
 IT_S38 = "Simpson 3/8"
+
+PALETA = ["#1769aa", "#d35400", "#16803c", "#8e44ad", "#8e6e23", "#c0392b"]
+_SEP = "─" * 70
+_DOB = "═" * 70
 
 
 def numero_exp(texto):
@@ -1541,76 +1546,379 @@ def numero_exp(texto):
             raise ValueError(f"«{texto}» no es un número válido.")
 
 
+def _sust(funcion, valor):
+    """Escribe la función con x reemplazada por (valor)."""
+    return re.sub(r"(?<![A-Za-z_])x(?![A-Za-z_])", f"({valor:.6g})", funcion)
+
+
+def _derivada_n(funcion, x, orden, s):
+    f = lambda t: evaluar(funcion, t)
+    if orden == 2:
+        return (f(x + s) - 2 * f(x) + f(x - s)) / s ** 2
+    if orden == 3:
+        return (f(x + 2 * s) - 2 * f(x + s) + 2 * f(x - s) - f(x - 2 * s)) / (2 * s ** 3)
+    return (f(x + 2 * s) - 4 * f(x + s) + 6 * f(x)
+            - 4 * f(x - s) + f(x - 2 * s)) / s ** 4
+
+
+def _max_derivada(funcion, a, b, orden):
+    """Máximo de |f^(orden)| sobre [a, b] (estimado por muestreo)."""
+    try:
+        s = abs(b - a) / 200
+        xs = [a + 2 * s + (abs(b - a) - 4 * s) * i / 40 for i in range(41)]
+        return max(abs(_derivada_n(funcion, x, orden, s)) for x in xs)
+    except Exception:
+        return None
+
+
+# ---------------------- datos para el graficador ----------------------
+
+def _num(v):
+    return float(f"{v:.9g}")
+
+
+def _muestras(f, a, b, n):
+    n = max(50, min(int(n), 4000))
+    xs, ys = [], []
+    for i in range(n):
+        x = a + (b - a) * i / (n - 1)
+        try:
+            y = f(x)
+            ok = (isinstance(y, (int, float)) and math.isfinite(y)
+                  and abs(y) < 1e9)
+        except Exception:
+            ok = False
+        xs.append(_num(x))
+        ys.append(_num(y) if ok else None)
+    return xs, ys
+
+
+def curva(expr, a, b, n=800, color=None, etiqueta=None, dash=False):
+    """Curva re-muestreable: el navegador puede pedir más puntos al hacer zoom."""
+    xs, ys = _muestras(lambda x: evaluar(expr, x), a, b, n)
+    c = dict(e=expr, x=xs, y=ys, l=etiqueta or f"y = {expr}")
+    if color:
+        c["c"] = color
+    if dash:
+        c["dash"] = True
+    return c
+
+
+def curva_func(f, a, b, etiqueta, color=None, n=1200):
+    """Curva fija (no se re-muestrea) a partir de una función de Python."""
+    xs, ys = _muestras(f, a, b, n)
+    c = dict(x=xs, y=ys, l=etiqueta)
+    if color:
+        c["c"] = color
+    return c
+
+
+def muestrear(expresiones, a, b, n=800):
+    """Respuesta de la ruta /muestrear: nuevos puntos para cada expresión."""
+    if not (math.isfinite(a) and math.isfinite(b) and a < b):
+        raise ValueError("Rango de x no válido.")
+    out = []
+    for e in expresiones:
+        xs, ys = _muestras(lambda x, e=e: evaluar(e, x), a, b, n)
+        out.append(dict(x=xs, y=ys))
+    return out
+
+
+def plot_graficador(ecuaciones, a, b, raices=None):
+    capas = []
+    if raices:
+        capas.append(dict(t="puntos", c="#198754", l="Cruces con el eje X", r=5,
+                          pts=[[r, 0, f"x≈{r:.4g}"] for r in raices]))
+    return dict(titulo="Gráfica de funciones", a=a, b=b, capas=capas,
+                curvas=[curva(e, a, b, color=PALETA[i % len(PALETA)])
+                        for i, e in enumerate(ecuaciones)])
+
+
+def plot_ecuacion(funcion, metodo, datos):
+    """Gráfico interactivo del método (misma información que la imagen anterior)."""
+    refs = [v for v in datos.get("iteraciones", [])
+            if isinstance(v, (int, float)) and math.isfinite(v)]
+    refs.append(datos.get("raiz", 0))
+    for k in ("a", "b"):
+        if datos.get(k) is not None:
+            refs.append(datos[k])
+    lo, hi = min(refs), max(refs)
+    marg = max((hi - lo) * 0.35, 2.0)
+    xmin, xmax = lo - marg, hi + marg
+    if xmin == xmax:
+        xmin, xmax = xmin - 5, xmax + 5
+
+    curvas = [curva(funcion, xmin, xmax, color=PALETA[0],
+                    etiqueta=f"f(x) = {funcion}")]
+    capas = []
+    its = [v for v in datos.get("iteraciones", []) if math.isfinite(v)]
+    g = datos.get("g")
+
+    try:
+        if metodo == "Punto Fijo" and g:
+            curvas.append(curva(g, xmin, xmax, color=PALETA[1],
+                                etiqueta=f"g(x) = {g}"))
+            curvas.append(curva("x", xmin, xmax, color="#555555",
+                                etiqueta="y = x", dash=True))
+            xa, tela = datos.get("a"), []
+            for xs_ in its[:40]:
+                ya = evaluar(g, xa)
+                tela += [[xa, xa], [xa, ya], [xs_, ya]]
+                xa = xs_
+            if tela:
+                capas.append(dict(t="linea", c="#2e8b57", l="Telaraña", w=1.2,
+                                  pts=tela))
+        elif metodo in ("Newton-Raphson", "Newton de Segundo Orden"):
+            for xk in its[:12]:
+                fk, d1 = evaluar(funcion, xk), derivada(funcion, xk)
+                if metodo == "Newton-Raphson":
+                    capas.append(dict(t="linea", c="#e07a1f", w=1.2, a=.6,
+                                      pts=[[xmin, fk + d1 * (xmin - xk)],
+                                           [xmax, fk + d1 * (xmax - xk)]]))
+                else:
+                    d2 = derivada2(funcion, xk)
+                    capas.append(dict(
+                        t="linea", c="#e07a1f", w=1.2, a=.6,
+                        pts=[[u, fk + d1 * (u - xk) + .5 * d2 * (u - xk) ** 2]
+                             for u in [xmin + (xmax - xmin) * j / 80 for j in range(81)]]))
+            capas.append(dict(t="puntos", c="#e07a1f", l="Iteraciones", r=3.5,
+                              pts=[[xk, evaluar(funcion, xk)] for xk in its[:40]]))
+        elif metodo in ("Secante", "Regula Falsi (Posición Falsa)", "Bisección"):
+            pares = datos.get("pares" if metodo == "Secante" else "intervalos", [])
+            if metodo != "Bisección":
+                for l, r in pares[:15]:
+                    capas.append(dict(t="linea", c="#e07a1f", w=1.2, a=.7,
+                                      pts=[[l, evaluar(funcion, l)],
+                                           [r, evaluar(funcion, r)]]))
+            capas.append(dict(t="puntos", c="#e07a1f", l="Aproximaciones", r=3.5,
+                              pts=[[xk, evaluar(funcion, xk)] for xk in its[:40]]))
+    except Exception:
+        pass
+
+    raiz = datos.get("raiz")
+    if raiz is not None and math.isfinite(raiz):
+        capas.append(dict(t="puntos", c="#198754", l="Raíz aproximada", r=6,
+                          pts=[[raiz, 0, f"x≈{raiz:.5f}"]]))
+    return dict(titulo="Método de " + metodo, a=xmin, b=xmax,
+                curvas=curvas, capas=capas)
+
+
+def plot_proyeccion(metodo, xs, ys, xproy):
+    datos = dict(t="puntos", c="#d35400", l="Datos reales", r=5,
+                 pts=[[x, y] for x, y in zip(xs, ys)])
+    if metodo == P_SER:
+        n = len(ys)
+        return dict(titulo="Serie de tiempo: datos históricos", a=1, b=max(n, 2),
+                    curvas=[],
+                    capas=[dict(t="linea", c="#1769aa", l="Serie histórica", w=2,
+                                pts=[[i + 1, y] for i, y in enumerate(ys)]),
+                           dict(datos, pts=[[i + 1, y] for i, y in enumerate(ys)])])
+
+    if metodo == P_LIN:
+        a, b = ajuste_lineal(xs, ys)
+        f = lambda x: a + b * x
+        etq = f"Y = {a:.4g} + ({b:.4g})X"
+    elif metodo in (P_EXP, P_POT):
+        lx = [math.log10(x) for x in xs] if metodo == P_POT else xs
+        A, B = ajuste_lineal(lx, [math.log10(y) for y in ys])
+        if metodo == P_EXP:
+            f = lambda x: 10 ** (A + B * x)
+            etq = f"Y = 10^({A:.4g} + {B:.4g}X)"
+        else:
+            f = lambda x: (10 ** A) * x ** B
+            etq = f"Y = {10 ** A:.4g} X^{B:.4g}"
+    else:
+        (a, b, c), _ = ajuste_cuadratico(xs, ys)
+        f = lambda x: a + b * x + c * x * x
+        etq = f"Y = {a:.4g} + ({b:.4g})X + ({c:.4g})X²"
+
+    todos = list(xs) + list(xproy)
+    lo, hi = min(todos), max(todos)
+    marg = max((hi - lo) * .12, .5)
+    capas = [datos]
+    if xproy:
+        capas.append(dict(t="puntos", c="#16803c", l="Proyecciones", r=6,
+                          pts=[[x, f(x), f"({x:g}, {f(x):.3g})"] for x in xproy]))
+    span = hi - lo + 2 * marg
+    return dict(titulo="Método de proyección: " + metodo,
+                a=lo - marg, b=hi + marg, capas=capas,
+                curvas=[curva_func(f, lo - marg - 2 * span, hi + marg + 2 * span,
+                                   etq, PALETA[0])])
+
+
 # ---------------------------- diferenciación -------------------------
 
+_DF_INFO = {
+    DF_PRO: ("f'(x₀) ≈ [f(x₀+h) − f(x₀)] / h", "O(h)",
+             "Error de truncamiento ≈ (h/2)·|f''(ξ)|", 2, 2),
+    DF_REG: ("f'(x₀) ≈ [f(x₀) − f(x₀−h)] / h", "O(h)",
+             "Error de truncamiento ≈ (h/2)·|f''(ξ)|", 2, 2),
+    DF_CEN: ("f'(x₀) ≈ [f(x₀+h) − f(x₀−h)] / (2h)", "O(h²)",
+             "Error de truncamiento ≈ (h²/6)·|f'''(ξ)|", 3, 6),
+}
+_DF_PUNTOS = {DF_PRO: (0, 1), DF_REG: (-1, 0), DF_CEN: (-1, 1)}
+
+
+def _dif(m, funcion, x0, h):
+    f = lambda x: evaluar(funcion, x)
+    if m == DF_PRO:
+        return (f(x0 + h) - f(x0)) / h
+    if m == DF_REG:
+        return (f(x0) - f(x0 - h)) / h
+    return (f(x0 + h) - f(x0 - h)) / (2 * h)
+
+
 def texto_diferenciacion(metodo, funcion, x0, h, exacta=""):
-    """Devuelve (resultado, nota, texto) con f'(x0) por diferencias finitas."""
+    """Devuelve (resultado, nota, texto, plot) con el desarrollo paso a paso."""
     if h <= 0:
         raise ValueError("El paso h debe ser mayor que 0.")
 
     metodos = [DF_PRO, DF_REG, DF_CEN] if metodo == DF_TOD else [metodo]
-    puntos = {DF_PRO: (0, 1), DF_REG: (-1, 0), DF_CEN: (-1, 1)}
-    usados = sorted({k for m in metodos for k in puntos[m]})
-    nombre = {-1: "f(x₀−h)", 0: "f(x₀)  ", 1: "f(x₀+h)"}
+    usados = sorted({k for m in metodos for k in _DF_PUNTOS[m]})
+    nom = {-1: "x₀−h", 0: "x₀", 1: "x₀+h"}
     fv = {k: evaluar(funcion, x0 + k * h) for k in usados}
 
     if exacta.strip():
-        ref = evaluar(exacta.strip(), x0)
-        origen = "f'(x₀) exacta ingresada"
+        ref, origen = evaluar(exacta.strip(), x0), "f'(x) exacta ingresada"
     else:
         try:
             ref = derivada(funcion, x0)
             origen = "referencia numérica (derivada central con h = 10⁻⁶)"
         except ValueError:
-            ref = None          # p. ej. sqrt(x) en x₀ = 0: fuera de dominio
-            origen = ""
+            ref, origen = None, ""
 
-    s = f"f(x) = {funcion}\nx₀ = {x0:.5f}      h = {h:g}\n\n"
+    L = ["DIFERENCIACIÓN NUMÉRICA — " + (
+        "comparación de las tres fórmulas" if len(metodos) > 1
+        else "diferencia " + metodo.lower()), _DOB]
+
+    L += ["", "PASO 1. DATOS", _SEP,
+          f"  f(x) = {funcion}", f"  x₀   = {x0:g}", f"  h    = {h:g}"]
+
+    L += ["", "PASO 2. FÓRMULA Y ORDEN DEL ERROR", _SEP]
+    for m in metodos:
+        frm, orden, trunc, _, _ = _DF_INFO[m]
+        L += [f"  {m.upper()}", f"    {frm}", f"    Orden del error: {orden}",
+              f"    {trunc}"]
+
+    L += ["", "PASO 3. PUNTOS Y EVALUACIÓN DE LA FUNCIÓN", _SEP]
     for k in usados:
-        s += f"{nombre[k]} = f({x0 + k * h:.5f}) = {fv[k]:.6f}\n"
-    s += "\n"
+        xk = x0 + k * h
+        L += [f"  {nom[k]} = {xk:.6g}",
+              f"  f({nom[k]}) = {_sust(funcion, xk)}",
+              f"          = {fv[k]:.6f}", ""]
+    L.pop()
 
-    res = {}
+    L += ["", "PASO 4. CÁLCULO DE LA DERIVADA", _SEP]
+    val = {}
     for m in metodos:
         if m == DF_PRO:
             v = (fv[1] - fv[0]) / h
-            s += (f"PROGRESIVA   f'(x₀) ≈ [f(x₀+h) − f(x₀)] / h\n"
-                  f"             = [{fv[1]:.6f} − {fv[0]:.6f}] / {h:g}"
-                  f" = {v:.6f}\n")
+            num, den = f"{fv[1]:.6f} − {fv[0]:.6f}", f"{h:g}"
         elif m == DF_REG:
             v = (fv[0] - fv[-1]) / h
-            s += (f"REGRESIVA    f'(x₀) ≈ [f(x₀) − f(x₀−h)] / h\n"
-                  f"             = [{fv[0]:.6f} − {fv[-1]:.6f}] / {h:g}"
-                  f" = {v:.6f}\n")
+            num, den = f"{fv[0]:.6f} − {fv[-1]:.6f}", f"{h:g}"
         else:
             v = (fv[1] - fv[-1]) / (2 * h)
-            s += (f"CENTRAL      f'(x₀) ≈ [f(x₀+h) − f(x₀−h)] / 2h\n"
-                  f"             = [{fv[1]:.6f} − {fv[-1]:.6f}] / {2 * h:g}"
-                  f" = {v:.6f}\n")
-        e = abs(ref - v) if ref is not None else 0.0
-        s += (f"             Error absoluto = {e:.6f}\n\n" if ref is not None
-              else "\n")
-        res[m] = (v, e)
+            num, den = f"{fv[1]:.6f} − {fv[-1]:.6f}", f"(2·{h:g})"
+        val[m] = v
+        L += [f"  {m.upper()}", f"    {_DF_INFO[m][0]}",
+              f"    = ({num}) / {den}", f"    = {v:.6f}", ""]
+    L.pop()
 
-    if ref is not None:
-        s += f"Valor de comparación: f'(x₀) = {ref:.6f}  ({origen})\n"
+    L += ["", "PASO 5. ERRORES", _SEP]
+    err = {}
+    if ref is None:
+        L += ["  No se pudo calcular el valor de comparación (la función no se",
+              "  puede evaluar cerca de x₀). Ingrese f'(x) exacta para ver el error."]
     else:
-        s += ("No se pudo calcular el valor de comparación (la función no se "
-              "puede evaluar cerca de x₀).\nIngrese f'(x) exacta para ver el error.\n")
+        L += [f"  Valor verdadero (Vv): f'(x₀) = {ref:.6f}   [{origen}]", ""]
+        s = 0.01 * max(1.0, abs(x0))
+        for m in metodos:
+            ea = abs(ref - val[m])
+            err[m] = ea
+            L += [f"  {m.upper()}   (Va = {val[m]:.6f})",
+                  f"    Error absoluto   Ea = |Vv − Va| = |{ref:.6f} − {val[m]:.6f}| = {ea:.6f}"]
+            if ref != 0:
+                er = ea / abs(ref)
+                L += [f"    Error relativo   Er = Ea/|Vv| = {er:.6f}",
+                      f"    Error porcentual E% = Er·100 = {er * 100:.4f} %"]
+            else:
+                L += ["    Error relativo: no definido (Vv = 0)"]
+            try:
+                _, orden, _, ord_d, div = _DF_INFO[m]
+                dn = abs(_derivada_n(funcion, x0, ord_d, s))
+                coef = h / 2 if m != DF_CEN else h * h / 6
+                sim = "f''" if ord_d == 2 else "f'''"
+                L.append(f"    Truncamiento teórico ≈ {'h/2' if m != DF_CEN else 'h²/6'}"
+                         f"·|{sim}(x₀)| = {coef:.6g}·{dn:.6g} = {coef * dn:.6f}"
+                         "  (estimado)")
+            except Exception:
+                pass
+            L.append("")
+        L.pop()
 
+        try:
+            L += ["", "PASO 6. EFECTO DE h SOBRE EL ERROR", _SEP,
+                  "  Se divide h entre 2 en cada fila; si el error cae ≈2 veces el",
+                  "  método es de orden 1, si cae ≈4 veces es de orden 2.", ""]
+            for m in metodos:
+                L.append(f"  {m.upper()}")
+                enc_d = "f'(x₀) aprox."
+                L.append(f"    {'h':>10} {enc_d:>16} {'Error abs.':>14} {'Ea(h)/Ea(h/2)':>15}")
+                previo = None
+                for j in range(4):
+                    hj = h / 2 ** j
+                    vj = _dif(m, funcion, x0, hj)
+                    ej = abs(ref - vj)
+                    razon = f"{previo / ej:15.2f}" if previo and ej > 0 else f"{'---':>15}"
+                    L.append(f"    {hj:10.6f} {vj:16.6f} {ej:14.6f} {razon}")
+                    previo = ej
+                L.append("")
+            L.pop()
+        except ValueError:
+            pass
+
+    # ------- resultado y gráfico
     if len(metodos) == 1:
-        v = res[metodos[0]][0]
-        resultado = f"f'(x₀) ≈ {v:.6f}"
+        resultado = f"f'(x₀) ≈ {val[metodos[0]]:.6f}"
         nota = f"Diferencia {metodos[0].lower()}, h = {h:g}."
+    elif ref is None:
+        resultado = "   ".join(f"{m}: {val[m]:.6f}" for m in metodos)
+        nota = "Sin valor de comparación no se puede elegir la mejor."
     else:
-        if ref is None:
-            resultado = "  ".join(f"{m}: {res[m][0]:.6f}" for m in metodos)
-            nota = "Sin valor de comparación no se puede elegir la mejor."
-        else:
-            mejor = min(res, key=lambda m: res[m][1])
-            resultado = f"Mejor aproximación: {mejor} = {res[mejor][0]:.6f}"
-            nota = "Se comparan las tres fórmulas; el error más pequeño gana."
-    return resultado, nota, s
+        mejor = min(err, key=err.get)
+        resultado = f"Mejor aproximación: {mejor} = {val[mejor]:.6f}"
+        nota = "Se comparan las tres fórmulas; gana la de menor error absoluto."
+
+    plot = None
+    try:
+        ancho = 4 * h
+        fx0 = fv[0] if 0 in fv else evaluar(funcion, x0)
+        capas = [dict(t="puntos", c="#111111", r=4.5, l="Puntos usados",
+                      pts=[[x0 + k * h, fv[k], nom[k]] for k in usados])]
+        col = {DF_PRO: PALETA[1], DF_REG: PALETA[2], DF_CEN: PALETA[3]}
+        for m in metodos:
+            k1, k2 = _DF_PUNTOS[m]
+            xa = x0 + k1 * h
+            xb = x0 + k2 * h
+            mp = val[m]
+            capas.append(dict(
+                t="linea", c=col[m], w=2, l=f"Secante {m.lower()} (m={mp:.4g})",
+                pts=[[x0 - 2.5 * h, fv[k1] + mp * (x0 - 2.5 * h - xa)],
+                     [x0 + 2.5 * h, fv[k1] + mp * (x0 + 2.5 * h - xa)]]))
+        if ref is not None:
+            capas.append(dict(t="linea", c="#777777", dash=True, w=1.6,
+                              l=f"Tangente exacta (m={ref:.4g})",
+                              pts=[[x0 - 2.5 * h, fx0 + ref * (-2.5 * h)],
+                                   [x0 + 2.5 * h, fx0 + ref * (2.5 * h)]]))
+        plot = dict(titulo="Diferenciación numérica: secantes frente a la tangente",
+                    a=x0 - ancho, b=x0 + ancho, capas=capas,
+                    curvas=[curva(funcion, x0 - ancho, x0 + ancho, color=PALETA[0],
+                                  etiqueta=f"f(x) = {funcion}")])
+    except Exception:
+        plot = None
+
+    return resultado, nota, "\n".join(L) + "\n", plot
 
 
 # ----------------------------- integración ---------------------------
@@ -1624,7 +1932,7 @@ def _pesos_integracion(metodo, n):
 
 
 def integrar_numerico(metodo, funcion, a, b, n):
-    """Devuelve dict con h, nodos, f(nodos), pesos, factor y valor."""
+    """Devuelve dict con h, nodos, f(nodos), pesos, factor, suma y valor."""
     if metodo == IT_S13:
         n = 2
     if n < 1 or n != int(n):
@@ -1652,43 +1960,174 @@ def integrar_numerico(metodo, funcion, a, b, n):
 
 
 _FORMULA_INT = {
-    IT_TRA: "I ≈ (h/2)·[f(a) + 2·Σ f(xᵢ) + f(b)]",
-    IT_S13: "I ≈ (h/3)·[f(a) + 4·f(x₁) + f(b)]",
-    IT_S13E: "I ≈ (h/3)·[f(a) + 4·Σ f(impares) + 2·Σ f(pares) + f(b)]",
-    IT_S38: "I ≈ (3h/8)·[f(a) + 3·Σ f(xᵢ, i no múltiplo de 3) "
-            "+ 2·Σ f(xᵢ, i múltiplo de 3) + f(b)]",
+    IT_TRA: "I ≈ (h/2)·[ f(a) + 2·Σ f(xᵢ) + f(b) ]",
+    IT_S13: "I ≈ (h/3)·[ f(a) + 4·f(x₁) + f(b) ]",
+    IT_S13E: "I ≈ (h/3)·[ f(a) + 4·Σ f(x impares) + 2·Σ f(x pares) + f(b) ]",
+    IT_S38: "I ≈ (3h/8)·[ f(a) + 3·Σ f(xᵢ, i no múltiplo de 3) "
+            "+ 2·Σ f(xᵢ, i múltiplo de 3) + f(b) ]",
+}
+
+# (fórmula del error, orden de la derivada, constante, orden de h)
+_ERR_INT = {
+    IT_TRA: ("E ≤ (b−a)·h²/12 · máx|f''(x)|", 2, 12, 2),
+    IT_S13: ("E ≤ (b−a)·h⁴/180 · máx|f⁗(x)|", 4, 180, 4),
+    IT_S13E: ("E ≤ (b−a)·h⁴/180 · máx|f⁗(x)|", 4, 180, 4),
+    IT_S38: ("E ≤ (b−a)·h⁴/80 · máx|f⁗(x)|", 4, 80, 4),
 }
 
 
+def _lagrange(px, py, x):
+    tot = 0.0
+    for i in range(len(px)):
+        t = py[i]
+        for j in range(len(px)):
+            if i != j:
+                t *= (x - px[j]) / (px[i] - px[j])
+        tot += t
+    return tot
+
+
+def _plot_integracion(metodo, funcion, a, b, r):
+    n, xs, fx = r["n"], r["x"], r["fx"]
+    capas = []
+    col = {IT_TRA: PALETA[1], IT_S13: PALETA[2], IT_S13E: PALETA[2],
+           IT_S38: PALETA[3]}[metodo]
+    nombre = {IT_TRA: "Trapecios", IT_S13: "Parábolas (Simpson 1/3)",
+              IT_S13E: "Parábolas (Simpson 1/3)",
+              IT_S38: "Cúbicas (Simpson 3/8)"}[metodo]
+    if n <= 300:
+        pol = []
+        if metodo == IT_TRA:
+            for i in range(n):
+                pol.append([[xs[i], 0], [xs[i], fx[i]],
+                            [xs[i + 1], fx[i + 1]], [xs[i + 1], 0]])
+        else:
+            paso = 2 if metodo != IT_S38 else 3
+            for i in range(0, n, paso):
+                px, py = xs[i:i + paso + 1], fx[i:i + paso + 1]
+                k = 14 * paso
+                arco = [[px[0] + (px[-1] - px[0]) * j / k,
+                         _lagrange(px, py, px[0] + (px[-1] - px[0]) * j / k)]
+                        for j in range(k + 1)]
+                pol.append([[px[0], 0]] + arco + [[px[-1], 0]])
+        for i, p in enumerate(pol):
+            capas.append(dict(t="area", c=col, a=.28, pts=p,
+                              **({"l": nombre} if i == 0 else {})))
+    capas.append(dict(t="puntos", c="#111111", r=3.5, l="Nodos xᵢ",
+                      pts=[[x, y] for x, y in zip(xs, fx)] if n <= 300 else []))
+    L = b - a
+    lo, hi = a - 0.06 * L, b + 0.06 * L
+    return dict(titulo=f"Integración numérica: {metodo}", a=lo, b=hi,
+                capas=capas,
+                curvas=[curva(funcion, lo, hi, color=PALETA[0],
+                              etiqueta=f"f(x) = {funcion}")])
+
+
 def texto_integracion(metodo, funcion, a, b, n, real=None):
-    """Devuelve (resultado, nota, texto) con la integral definida."""
+    """Devuelve (resultado, nota, texto, plot) con el desarrollo paso a paso."""
     r = integrar_numerico(metodo, funcion, a, b, n)
-    n = r["n"]
+    n, h, xs, fx, pesos = r["n"], r["h"], r["x"], r["fx"], r["pesos"]
     if real is None:
         real = integrar_numerico(IT_S13E, funcion, a, b, 2000)["valor"]
-        origen = "referencia numérica (Simpson 1/3 con n = 2000)"
+        origen = "referencia numérica: Simpson 1/3 con n = 2000"
     else:
         origen = "valor ingresado"
 
-    s = (f"f(x) = {funcion}\n"
-         f"Intervalo [{a:.5f}, {b:.5f}]     n = {n}\n"
-         f"h = (b − a) / n = ({b:.5f} − ({a:.5f})) / {n} = {r['h']:.6f}\n\n"
-         f"Fórmula ({metodo}):\n  {_FORMULA_INT[metodo]}\n\n")
+    L = [f"INTEGRACIÓN NUMÉRICA — {metodo}", _DOB]
+    L += ["", "PASO 1. DATOS", _SEP,
+          f"  f(x) = {funcion}",
+          f"  Límites: a = {a:.6g}    b = {b:.6g}",
+          f"  Subintervalos: n = {n}"]
 
+    L += ["", "PASO 2. PASO h", _SEP,
+          "  h = (b − a) / n",
+          f"  h = ({b:.6g} − ({a:.6g})) / {n}",
+          f"  h = {h:.6f}"]
+
+    L += ["", "PASO 3. NODOS Y EVALUACIÓN DE LA FUNCIÓN", _SEP,
+          "  xᵢ = a + i·h"]
+    if n <= 10:
+        L.append("")
+        for i in range(n + 1):
+            L += [f"  x{i} = {xs[i]:.6g}",
+                  f"  f(x{i}) = {_sust(funcion, xs[i])} = {fx[i]:.6f}"]
+    L.append("")
     if n <= 60:
-        filas = [[i, xi, yi, p] for i, (xi, yi, p)
-                 in enumerate(zip(r["x"], r["fx"], r["pesos"]))]
-        s += tabla_generica(["i", "xᵢ", "f(xᵢ)", "coef."], filas,
-                            ancho=13, dec=6) + "\n"
+        filas = [[i, xi, yi, p] for i, (xi, yi, p) in enumerate(zip(xs, fx, pesos))]
+        L.append(tabla_generica(["i", "xᵢ", "f(xᵢ)", "coef."], filas,
+                                ancho=13, dec=6).rstrip("\n"))
     else:
-        s += f"(Tabla de nodos omitida: n = {n} > 60)\n\n"
+        L.append(f"  (Tabla de nodos omitida: n = {n} > 60)")
 
-    s += (f"Suma ponderada = Σ coef·f(xᵢ) = {r['suma']:.6f}\n"
-          f"I ≈ {r['factor']:.6f} · {r['suma']:.6f} = {r['valor']:.6f}\n\n"
-          f"Valor real = {real:.6f}  ({origen})\n"
-          f"Error absoluto = |Vv − Va| = {abs(real - r['valor']):.6f}\n")
+    L += ["", "PASO 4. FÓRMULA Y SUSTITUCIÓN", _SEP,
+          f"  {_FORMULA_INT[metodo]}", ""]
+    f_h = {IT_TRA: "h/2", IT_S13: "h/3", IT_S13E: "h/3", IT_S38: "3h/8"}[metodo]
+    L.append(f"  Factor = {f_h} = {r['factor']:.6f}")
+    interiores = range(1, n)
+    grupos = {}
+    for i in interiores:
+        grupos.setdefault(pesos[i], []).append(i)
+    trozos = [f"f(a)={fx[0]:.6f}"]
+    suma_txt = [f"{fx[0]:.6f}"]
+    for w in sorted(grupos):
+        S = sum(fx[i] for i in grupos[w])
+        L.append(f"  Σ con coeficiente {w}: " + (
+            " + ".join(f"f(x{i})" for i in grupos[w]) if len(grupos[w]) <= 6
+            else f"{len(grupos[w])} nodos") + f" = {S:.6f}")
+        trozos.append(f"{w}·({S:.6f})")
+        suma_txt.append(f"{w}·{S:.6f}")
+    trozos.append(f"f(b)={fx[-1]:.6f}")
+    suma_txt.append(f"{fx[-1]:.6f}")
+    L += [f"  I ≈ {r['factor']:.6f} · [ {' + '.join(trozos)} ]",
+          f"  I ≈ {r['factor']:.6f} · [ {r['suma']:.6f} ]"]
+
+    L += ["", "PASO 5. RESULTADO", _SEP,
+          f"  I ≈ {r['valor']:.6f}"]
+
+    ea = abs(real - r["valor"])
+    L += ["", "PASO 6. ERRORES", _SEP,
+          f"  Valor verdadero (Vv) = {real:.6f}   [{origen}]",
+          f"  Valor aproximado (Va) = {r['valor']:.6f}", "",
+          f"  Error absoluto   Ea = |Vv − Va| = |{real:.6f} − {r['valor']:.6f}| = {ea:.6f}"]
     if real != 0:
-        er = abs(real - r["valor"]) / abs(real)
-        s += f"Error relativo = {er:.6f}   Porcentual = {er * 100:.4f} %\n"
+        er = ea / abs(real)
+        L += [f"  Error relativo   Er = Ea/|Vv| = {er:.6f}",
+              f"  Error porcentual E% = Er·100 = {er * 100:.4f} %"]
+    else:
+        L.append("  Error relativo: no definido (Vv = 0)")
 
-    return f"Integral ≈ {r['valor']:.6f}", f"{metodo}, n = {n}, h = {r['h']:.6f}.", s
+    frm, orden_d, cte, orden_h = _ERR_INT[metodo]
+    mx = _max_derivada(funcion, min(a, b), max(a, b), orden_d)
+    L += ["", f"  Cota teórica del error de truncamiento (estimada):",
+          f"    {frm}   →   orden O(h{'²' if orden_h == 2 else '⁴'})"]
+    if mx is not None:
+        cota = abs(b - a) * h ** orden_h / cte * mx
+        L += [f"    máx|f^({orden_d})| ≈ {mx:.6g}",
+              f"    E ≤ {abs(b - a):.6g}·{h:.6g}^{orden_h}/{cte} · {mx:.6g} = {cota:.6f}"]
+
+    try:
+        if n * 4 <= 4000:
+            met_ref = IT_S13E if metodo == IT_S13 else metodo
+            L += ["", "PASO 7. EFECTO DE n SOBRE EL ERROR", _SEP,
+                  "  Se duplica n en cada fila; con un método de orden 2 el error cae ≈4",
+                  "  veces y con uno de orden 4 cae ≈16 veces.", "",
+                  f"  {'n':>6} {'h':>10} {'I aproximada':>16} {'Error abs.':>14} {'Ea(n)/Ea(2n)':>14}"]
+            previo = None
+            for j in range(3):
+                nj = (2 if metodo == IT_S13 else n) * 2 ** j
+                rj = integrar_numerico(met_ref, funcion, a, b, nj)
+                ej = abs(real - rj["valor"])
+                razon = f"{previo / ej:14.2f}" if previo and ej > 0 else f"{'---':>14}"
+                L.append(f"  {nj:6d} {rj['h']:10.6f} {rj['valor']:16.6f} {ej:14.6f} {razon}")
+                previo = ej
+    except ValueError:
+        pass
+
+    try:
+        plot = _plot_integracion(metodo, funcion, a, b, r)
+    except Exception:
+        plot = None
+
+    return (f"Integral ≈ {r['valor']:.6f}",
+            f"{metodo}, n = {n}, h = {h:.6f}.  Error absoluto = {ea:.6f}",
+            "\n".join(L) + "\n", plot)
